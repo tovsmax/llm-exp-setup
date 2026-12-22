@@ -10,7 +10,7 @@ services:
       - "8080:8080"
     volumes:
       # Unsloth Desktop model dir
-      - ${HOME}/AppImages/unsloth.appimage.home/.cache/huggingface:${HOME}/AppImages/unsloth.appimage.home/.cache/huggingface:ro
+      - ${HOME}/AppImages/unsloth.appimage.home/.cache/huggingface:${HOME}/AppImages/unsloth.appimage.models:ro
       - ./llama_models:/models:ro
     command:
       - "--host"
@@ -159,7 +159,7 @@ services:
       - |
         set -e
         cp /etc/hermes/config.yaml /opt/data/config.yaml
-        if ! hermes cron list | grep -q "focus-checkin"; then
+        if ! hermes cron list | grep -F "focus-checkin" >/dev/null; then
           hermes cron create "*/30 9-21 * * *" \
             "Напиши користувачу рівно одне коротке повідомлення: Як ти?" \
             --name "focus-checkin" \
@@ -171,7 +171,12 @@ services:
   hermes-agent:
     image: nousresearch/hermes-agent:latest
     restart: unless-stopped
-    command: gateway run
+    user: "${UID:-1000}:${GID:-1000}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        (sleep 10 && hermes cron run "focus-checkin") &
+        exec hermes gateway run
     ports:
       - "127.0.0.1:9120:9120" # Hermes Desktop webui (bound locally for security)
       - "127.0.0.1:9119:9119" # Web Dashboard
