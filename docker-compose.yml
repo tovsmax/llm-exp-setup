@@ -149,7 +149,7 @@ services:
     restart: "no"
     user: "${UID:-1000}:${GID:-1000}"
     volumes:
-      - ./hermes.yaml:/opt/data/config.yaml:z
+      - ./hermes.yaml:/etc/hermes/config.yaml:ro,z
       - ./hermes_data:/opt/data
     environment:
       - HERMES_HOME=/opt/data
@@ -157,7 +157,9 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        if ! hermes cron list 2>/dev/null | grep -q "focus-checkin"; then
+        set -e
+        cp /etc/hermes/config.yaml /opt/data/config.yaml
+        if ! hermes cron list | grep -q "focus-checkin"; then
           hermes cron create "*/30 9-21 * * *" \
             "Напиши користувачу рівно одне коротке повідомлення: Як ти?" \
             --name "focus-checkin" \
@@ -175,8 +177,7 @@ services:
       - "127.0.0.1:9119:9119" # Web Dashboard
       - "8642:8642"           # Hermes API & Gateway endpoint
     volumes:
-      - ./hermes.yaml:/opt/data/config.yaml:z
-      # Stores SQLite database, sessions, skills, and memory
+      # Stores SQLite database, sessions, skills, and memory (config.yaml is synced by hermes-cron-init)
       - ./hermes_data:/opt/data
       # Mount your host workspace if you want Hermes Desktop to browse/edit local code
       - ${HOME}/Projects:/workspace
