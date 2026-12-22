@@ -144,6 +144,28 @@ services:
 
 
 
+  hermes-cron-init:
+    image: nousresearch/hermes-agent:latest
+    restart: "no"
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./hermes.yaml:/opt/data/config.yaml:z
+      - ./hermes_data:/opt/data
+    environment:
+      - HERMES_HOME=/opt/data
+      - HERMES_TIMEZONE=Europe/Kyiv
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if ! hermes cron list 2>/dev/null | grep -q "focus-checkin"; then
+          hermes cron create "*/30 9-21 * * *" \
+            "Напиши користувачу рівно одне коротке повідомлення: Як ти?" \
+            --name "focus-checkin" \
+            --deliver bot-chat
+        fi
+
+
+
   hermes-agent:
     image: nousresearch/hermes-agent:latest
     restart: unless-stopped
@@ -173,5 +195,9 @@ services:
       - HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=poh
       - SEARXNG_URL=http://searxng:8282
     depends_on:
-      - llama-server
-      - searxng
+      llama-server:
+        condition: service_started
+      searxng:
+        condition: service_started
+      hermes-cron-init:
+        condition: service_completed_successfully
