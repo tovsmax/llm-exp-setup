@@ -4,13 +4,19 @@ services:
 
   llama-server:
     image: ghcr.io/ggml-org/llama.cpp:server-cuda13
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health && curl -fsS http://localhost:8080/v1/models | grep -q 'Qwen3.5-9B-UD-Q4_K_XL'"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
     ports:
       # Exposes both the Web UI and the OpenAI API
       - "8080:8080"
     volumes:
       # Unsloth Desktop model dir
-      - ${HOME}/AppImages/unsloth.appimage.home/.cache/huggingface:${HOME}/AppImages/unsloth.appimage.models:ro
+      - ${HOME}/AppImages/unsloth.appimage.models:${HOME}/AppImages/unsloth.appimage.models:ro
       - ./llama_models:/models:ro
     command:
       - "--host"
@@ -143,7 +149,7 @@ services:
       - "127.0.0.1:8282:8282"
 
 
-
+  # TODO: this feature do not work as expected. Remove and remake with other implementation
   hermes-cron-init:
     image: nousresearch/hermes-agent:latest
     restart: "no"
@@ -159,12 +165,13 @@ services:
       - |
         set -e
         cp /etc/hermes/config.yaml /opt/data/config.yaml
-        if ! hermes cron list | grep -F "focus-checkin" >/dev/null; then
-          hermes cron create "*/30 9-21 * * *" \
-            "Напиши користувачу рівно одне коротке повідомлення: Як ти?" \
-            --name "focus-checkin" \
-            --deliver bot-chat
+        if hermes cron list | grep -F "focus-checkin" >/dev/null; then
+          hermes cron remove "focus-checkin" || true
         fi
+        hermes cron create "*/30 9-21 * * *" \
+          "Поверни у фінальній відповіді рівно цей текст без пояснень і без виклику інструментів: Як ти?" \
+          --name "focus-checkin" \
+          --deliver bot-chat
 
 
 
@@ -175,7 +182,12 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        (sleep 10 && hermes cron run "focus-checkin") &
+        (
+          until hermes cron status 2>/dev/null | grep -q "Gateway is running"; do
+            sleep 2
+          done
+          hermes cron run "focus-checkin"
+        ) &
         exec hermes gateway run
     ports:
       - "127.0.0.1:9120:9120" # Hermes Desktop webui (bound locally for security)
@@ -202,7 +214,7 @@ services:
       - SEARXNG_URL=http://searxng:8282
     depends_on:
       llama-server:
-        condition: service_started
+        condition: service_healthy
       searxng:
         condition: service_started
       hermes-cron-init:
